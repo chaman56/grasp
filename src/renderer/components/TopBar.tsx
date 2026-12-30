@@ -45,7 +45,7 @@ export function TopBar(props: Props) {
       {git && (
         <Segmented
           value={props.mode}
-          options={[{ id: 'branch', label: 'Branch' }, { id: 'uncommitted', label: 'Uncommitted' }]}
+          options={[{ id: 'branch', label: 'Branch' }, { id: 'lastCommit', label: 'Last commit' }, { id: 'uncommitted', label: 'Uncommitted' }]}
           onChange={props.onMode}
         />
       )}

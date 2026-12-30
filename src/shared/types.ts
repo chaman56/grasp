@@ -1,4 +1,4 @@
-export type Mode = 'branch' | 'uncommitted' | 'all'
+export type Mode = 'branch' | 'lastCommit' | 'uncommitted' | 'all'
 export type Tier = 'critical' | 'high' | 'medium' | 'low'
 export type Sink = 'money' | 'auth' | 'persistence' | 'network'
 export type FileStatus = 'added' | 'modified' | 'deleted' | 'renamed' | 'binary'
@@ -67,6 +67,8 @@ export interface GitInfo {
   branch: string
   /** Commit the diff is taken against; null when the repository has no commits. */
   base: string | null
+  /** End commit for fixed commit views; omitted when comparing against the working tree. */
+  target?: string
   baseLabel: string
 }
 
@@ -162,7 +164,7 @@ export interface LensApi {
   pickFolder(): Promise<Result<string | null>>
   analyze(root: string, mode: Mode): Promise<Result<Analysis>>
   onProgress(listener: (progress: Progress) => void): () => void
-  fileLines(root: string, path: string, base: string | null): Promise<Result<DiffLine[]>>
+  fileLines(root: string, path: string, base: string | null, target?: string): Promise<Result<DiffLine[]>>
   projectState(root: string): Promise<Result<ProjectState>>
   setMark(root: string, id: string, mark: Mark | null): Promise<Result<null>>
   settings(): Promise<Result<Settings>>

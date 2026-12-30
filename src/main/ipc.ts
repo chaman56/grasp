@@ -6,7 +6,7 @@ import type { DiffLine, Result } from '../shared/types'
 import { listModels, streamChat } from './ai'
 import { analyze, Cancelled } from './analyze'
 import { parseDiff } from './diff'
-import { diffAgainst } from './git'
+import { diffAgainst, diffBetween, diffCommit } from './git'
 import { parseStory } from './story'
 import * as store from './store'
 
@@ -14,7 +14,7 @@ const root = z.string().min(1).refine(isAbsolute)
 const relativePath = z.string().min(1).refine((p) => !isAbsolute(p) && !normalize(p).split(sep).includes('..'))
 const commit = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/)
 const httpUrl = z.url({ protocol: /^https?$/ })
-const mode = z.enum(['branch', 'uncommitted', 'all'])
+const mode = z.enum(['branch', 'lastCommit', 'uncommitted', 'all'])
 const mark = z.object({ hash: z.string(), status: z.enum(['understood', 'flagged']), at: z.number() })
 const provider = z.object({
   id: z.string().nullable(),
@@ -49,9 +49,11 @@ async function knownRoot(path: string): Promise<string> {
   return path
 }
 
-async function fileLines(projectRoot: string, path: string, base: string | null): Promise<DiffLine[]> {
-  if (base) {
-    const [diff] = parseDiff(await diffAgainst(projectRoot, base, 1_000_000, [path]))
+async function fileLines(projectRoot: string, path: string, base: string | null, target?: string): Promise<DiffLine[]> {
+  if (base || target) {
+    const [diff] = parseDiff(await (target
+      ? base ? diffBetween(projectRoot, base, target, 1_000_000, [path]) : diffCommit(projectRoot, target, 1_000_000, [path])
+      : diffAgainst(projectRoot, base!, 1_000_000, [path])))
     if (diff && diff.lines.length > 0) return diff.lines
   }
   const full = resolve(projectRoot, path)
@@ -92,8 +94,8 @@ export function registerIpc(): void {
     return result
   })
 
-  handle('project:file', [root, relativePath, commit.nullable()], async (_event, path, file, base) =>
-    fileLines(await knownRoot(path), file, base),
+  handle('project:file', [root, relativePath, commit.nullable(), commit.optional()], async (_event, path, file, base, target) =>
+    fileLines(await knownRoot(path), file, base, target),
   )
   handle('project:state', [root], async (_event, path) => store.getProject(await knownRoot(path)))
   handle('project:mark', [root, z.string(), mark.nullable()], async (_event, path, id, value) => {

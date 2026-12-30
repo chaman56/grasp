@@ -39,6 +39,12 @@ export async function gitInfo(root: string, mode: Mode): Promise<GitInfo> {
   const branch = (await tryGit(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])) ?? 'detached HEAD'
   const head = await tryGit(root, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'])
   if (!head) return { branch, base: null, baseLabel: 'no commits yet' }
+  if (mode === 'lastCommit') {
+    const parent = await tryGit(root, ['rev-parse', '--verify', '--quiet', 'HEAD^'])
+    return parent
+      ? { branch, base: parent, target: head, baseLabel: 'last commit' }
+      : { branch, base: null, target: head, baseLabel: 'first commit' }
+  }
   if (mode === 'branch') {
     const target = await defaultBranch(root)
     const base = target ? await tryGit(root, ['merge-base', 'HEAD', target]) : null
@@ -50,6 +56,16 @@ export async function gitInfo(root: string, mode: Mode): Promise<GitInfo> {
 /** Diff of the working tree (including staged and unstaged changes) against `base`. */
 export function diffAgainst(root: string, base: string, context: number, paths: string[] = []): Promise<string> {
   return git(root, ['diff', '--no-color', '--no-ext-diff', '--relative', '-M', `-U${context}`, base, '--', ...paths])
+}
+
+/** Diff between two fixed commits, excluding working tree changes. */
+export function diffBetween(root: string, base: string, target: string, context: number, paths: string[] = []): Promise<string> {
+  return git(root, ['diff', '--no-color', '--no-ext-diff', '--relative', '-M', `-U${context}`, base, target, '--', ...paths])
+}
+
+/** Diff a root commit against the empty tree. */
+export function diffCommit(root: string, target: string, context: number, paths: string[] = []): Promise<string> {
+  return git(root, ['show', '--format=', '--no-color', '--no-ext-diff', '--relative', '-M', `-U${context}`, '--root', target, '--', ...paths])
 }
 
 export async function untrackedFiles(root: string): Promise<string[]> {

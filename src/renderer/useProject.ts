@@ -84,12 +84,13 @@ export function useFileLines(analysis: Analysis | null, path: string | null): Di
   const [lines, setLines] = useState<{ path: string; lines: DiffLine[] } | null>(null)
   const file = analysis?.files.find((f) => f.path === path)
   const base = analysis?.git?.base ?? null
+  const target = analysis?.git?.target
   const wholeAdded = analysis?.git !== null && file?.status === 'added'
 
   useEffect(() => {
     if (!analysis || !path) return
     let live = true
-    void lens.fileLines(analysis.root, path, base).then((result) => {
+    void lens.fileLines(analysis.root, path, base, target).then((result) => {
       if (!live) return
       const value = result.ok ? result.value : [{ kind: ' ' as const, no: null, old: null, text: `Couldn't read file: ${result.error}` }]
       const allAdded = wholeAdded && value.every((l) => l.kind === ' ')
@@ -98,7 +99,7 @@ export function useFileLines(analysis: Analysis | null, path: string | null): Di
     return () => {
       live = false
     }
-  }, [analysis, path, base, wholeAdded])
+  }, [analysis, path, base, target, wholeAdded])
 
   return lines && lines.path === path ? lines.lines : null
 }

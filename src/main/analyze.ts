@@ -2,7 +2,7 @@ import { basename } from 'node:path'
 import type { Analysis, FileEntry, FnNode, Mode, Progress } from '../shared/types'
 import { countChanges, parseDiff, type FileDiff } from './diff'
 import { isTestPath, readSource, reviewable, walkFiles } from './files'
-import { diffAgainst, gitInfo, isGitRepo, listFiles, showAtBase, untrackedFiles } from './git'
+import { diffAgainst, diffBetween, diffCommit, gitInfo, isGitRepo, listFiles, showAtBase, untrackedFiles } from './git'
 import { innermost, linkCalls, withContext } from './links'
 import { hashText, isParseable, parseSource, type ParsedFile, type ParsedSymbol } from './parse'
 import { detectSinks, riskScore, tierOf } from './risk'
@@ -45,6 +45,10 @@ async function collectChanges(root: string, mode: Mode): Promise<Changes> {
   }
   const git = await gitInfo(root, mode)
   const [all, untracked] = await Promise.all([listFiles(root), untrackedFiles(root)])
+  if (git.target) {
+    const diff = git.base ? diffBetween(root, git.base, git.target, 0) : diffCommit(root, git.target, 0)
+    return { git, diffs: parseDiff(await diff), whole: [], all }
+  }
   if (!git.base) return { git, diffs: [], whole: all, all }
   return { git, diffs: parseDiff(await diffAgainst(root, git.base, 0)), whole: untracked, all }
 }
@@ -140,8 +144,10 @@ async function parseBase(root: string, base: string, path: string): Promise<Pars
   return usable === null ? null : parseSource(path, usable)
 }
 
-async function loadUnit(root: string, path: string, change: FileDiff | 'whole' | undefined, base: string | null): Promise<Unit> {
-  const source = change !== 'whole' && change?.status === 'deleted' ? null : await readSource(root, path)
+async function loadUnit(root: string, path: string, change: FileDiff | 'whole' | undefined, base: string | null, target?: string): Promise<Unit> {
+  const source = change !== 'whole' && change?.status === 'deleted'
+    ? null
+    : target ? await showAtBase(root, target, path) : await readSource(root, path)
   const parsed = source !== null && isParseable(path) ? await parseSource(path, source) : NO_SYMBOLS
   const diff = change === 'whole' ? wholeFileAdded(path, source) : (change ?? null)
   const hasBase = base !== null && diff !== null && diff.status !== 'added' && isParseable(diff.oldPath ?? path)
@@ -158,7 +164,7 @@ export async function analyze(root: string, requested: Mode, onProgress: (p: Pro
   const units: Unit[] = []
   for (const [index, path] of queue.entries()) {
     if (signal.aborted) throw new Cancelled()
-    const unit = await loadUnit(root, path, changed.get(path), git?.base ?? null)
+    const unit = await loadUnit(root, path, changed.get(path), git?.base ?? null, git?.target)
     if (unit.diff) attributeChanges(unit, mode)
     units.push(unit)
     if (index % 25 === 0) onProgress({ done: index, total: queue.length })
