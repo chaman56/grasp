@@ -109,13 +109,25 @@ pnpm start
 | `pnpm build` | Type-check and bundle main, preload, and renderer into `out/`. |
 | `pnpm start` | Preview the production bundle. |
 | `pnpm typecheck` | Run `tsc --noEmit`. |
+| `pnpm test` | Run the automated tests. |
+| `pnpm dist` | Build, then package an installer for the current platform into `dist/`. |
 
-The repository pins pnpm 10.32.1 through `packageManager`. Installer packaging is not configured yet; `pnpm build` produces the bundled app in `out/`.
+The repository pins pnpm 10.32.1 through `packageManager`.
+
+### Installers
+
+`pnpm dist` uses [electron-builder](https://www.electron.build) (`electron-builder.yml`). There are no published downloads; build from source.
+
+| Platform | Output | Status |
+| --- | --- | --- |
+| Linux x64 | `.deb`, AppImage | Both have been built and run. Prefer the `.deb`: where the system blocks unprivileged user namespaces, the AppImage starts without the Chromium sandbox. |
+| macOS | `.dmg` | Configured but untested, and not signed or notarized. |
+| Windows | NSIS installer | Configured but untested, and not signed. |
 
 ## Using Grasp
 
 1. **Open a project.** Recent projects are listed on the welcome screen.
-2. **Choose the scope.** In a git repository, switch between **Branch** (all changes since the merge-base with the default branch), **Last commit** (only `HEAD` versus its parent), and **Uncommitted** (working-tree changes versus `HEAD`). Outside git, Grasp scans the folder. Branch mode on the default branch falls back to uncommitted changes.
+2. **Choose the scope.** In a git repository, switch between **Branch** (all changes since the merge-base with the default branch), **Last commit** (only `HEAD` versus its parent), and **Uncommitted** (working-tree changes versus `HEAD`). Outside git, Grasp scans the folder. Branch mode on the default branch, or on a branch with no commits of its own, falls back to uncommitted changes.
 3. **Read the walkthrough.** The left panel orders the steps; the center shows the current step's call graph; the right inspector explains the selected node.
 4. **Record your review.** Mark **Understood** or **Flag for author**. Grasp remembers state per project.
 
@@ -134,7 +146,7 @@ On the map, green edges are new calls, red dashed edges are removed calls, and g
 | `U` | Toggle understood |
 | `F` | Toggle flagged |
 | `Esc` | Clear selection |
-| `⌘ R` | Re-analyze (macOS) |
+| `⌘ R` / `Ctrl+R` | Re-analyze |
 
 ## AI (optional)
 
@@ -164,7 +176,8 @@ API keys are encrypted with the OS keychain. When Grasp fetches a model list, a 
 - No telemetry. Grasp does not collect analytics or usage data.
 - Code leaves your machine only when you explicitly run an AI action, and only to the provider you configured.
 - The renderer is sandboxed: `sandbox` and `contextIsolation` on, `nodeIntegration` off. It never touches the filesystem or network directly.
-- Every IPC payload is validated with Zod. Folder roots must be opened through the native picker, and file reads are checked to stay inside the project.
+- Every IPC payload is validated with Zod. Folder roots must be opened through the native picker, and file reads are checked to stay inside the project, including through symlinks.
+- Git runs with external diff, text conversion, and file-monitor programs from repository config turned off.
 - API keys use Electron `safeStorage`; settings and review state are JSON in Electron's user data directory.
 - Navigation is blocked; external links open in the system browser.
 
@@ -198,20 +211,21 @@ API keys are encrypted with the OS keychain. When Grasp fetches a model list, a 
 
 - **Ollama is unreachable.** Make sure Ollama is running and the model is pulled: `ollama serve` and `ollama pull <model>`. Use the base URL `http://localhost:11434/v1`.
 - **API keys cannot be saved.** Electron's secure storage needs an OS keyring. On Linux, install a Secret Service provider such as GNOME Keyring or KWallet, or use a local provider that needs no key.
-- **No changes are shown.** In branch mode on the default branch, Grasp reviews uncommitted changes only. Commit something or switch to **Uncommitted**.
+- **No changes are shown.** In branch mode on the default branch, Grasp reviews uncommitted changes only. If everything is committed, switch to **Last commit** or check out a feature branch.
 
 ## Development
 
 ```bash
 pnpm dev        # Electron + renderer hot reload
 pnpm typecheck  # Strict TypeScript, no emit
+pnpm test       # Vitest: diffs, git modes, linking, risk, steps, stories, AI client
 pnpm build      # Typecheck + production bundle
 pnpm start      # Preview the production bundle
 ```
 
 - Keep IPC changes in sync with `src/shared/types.ts`.
-- Before submitting a change, run `pnpm typecheck && pnpm build`.
-- The repository has no automated test suite yet; verify the affected flow manually.
+- Before submitting a change, run `pnpm test && pnpm build`. CI runs both, and packages the Linux app, on every push to `main` and every pull request.
+- Tests live in `test/` and cover the core logic against real temporary git repositories. The UI has no automated tests; verify UI changes manually.
 
 ### Contributing
 
@@ -219,7 +233,7 @@ Keep changes focused, explain the user-visible behavior, and run the checks abov
 
 ## License
 
-Grasp is a private project. No license is granted for redistribution or reuse.
+The source is public to read, but no license is granted for redistribution or reuse.
 
 ## Acknowledgements
 
