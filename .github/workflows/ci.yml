@@ -27,3 +27,5 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - name: Package the Linux app
+        run: pnpm exec electron-builder --linux dir
