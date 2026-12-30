@@ -1,8 +1,8 @@
 <div align="center">
   <img src="assets/logo.svg" width="88" height="88" alt="Grasp" />
   <h1>Grasp</h1>
-  <p><strong>Understand code changes before you merge them.</strong></p>
-  <p>Grasp is a local-first desktop app that turns a diff into a reviewable map of functions, calls, and risk — so you can read a change in the order that matters.</p>
+  <p><strong>Understand code faster. Ship code with confidence.</strong></p>
+  <p>As AI makes code generation faster than ever, Grasp helps you focus on what matters: understand changes quickly and ship secure, clean code without the slop.</p>
   <p>
     <img alt="Local-first" src="https://img.shields.io/badge/local--first-no%20telemetry-3DD68C?style=flat-square" />
     <img alt="Electron" src="https://img.shields.io/badge/Electron-47848F?style=flat-square&logo=electron&logoColor=white" />
@@ -10,6 +10,10 @@
     <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" />
   </p>
 </div>
+
+<p align="center">
+  <img src="assets/demo.gif" width="100%" alt="Grasp demo: walking a refund change through the call graph, reading the explanation, flagging a function, marking others understood, and opening the diff" />
+</p>
 
 [Features](#features) · [How it works](#how-it-works) · [Quick start](#quick-start) · [Using Grasp](#using-grasp) · [AI](#ai-optional) · [Architecture](#architecture) · [Troubleshooting](#troubleshooting) · [Development](#development)
 
@@ -30,10 +34,22 @@ Grasp closes that gap. It parses the change into functions, compares their struc
 | **Optional AI** | Streamed plain-English explanations for the selected code, and a written walkthrough with a summary and per-step rationale. |
 | **Local-first** | Diffing, parsing, scoring, and review state stay on your machine. AI requests go only to the provider you configure. |
 
+## Screenshots
+
+**Map:** the current step's call graph, with the structural before/after and risk score for the selected function.
+
+![Grasp map view with the call graph, walkthrough, and inspector](assets/screenshot-map.png)
+
+**Diff:** the full file diff beside an optional AI explanation, here from a local Ollama model.
+
+![Grasp diff view with an AI explanation in the inspector](assets/screenshot-diff.png)
+
+<sub>The demo and screenshots show a small sample repository.</sub>
+
 ## How it works
 
 ```mermaid
-flowchart TB
+flowchart LR
   subgraph local [Your machine]
     A[Git diff or folder scan] --> B[tree-sitter parse]
     B --> C[Functions and call sites]
@@ -99,7 +115,7 @@ The repository pins pnpm 10.32.1 through `packageManager`. Installer packaging i
 ## Using Grasp
 
 1. **Open a project.** Recent projects are listed on the welcome screen.
-2. **Choose the scope.** In a git repository, switch between **Branch** (merge-base with the default branch) and **Uncommitted** (HEAD). Outside git, Grasp scans the folder. Branch mode on the default branch falls back to uncommitted changes.
+2. **Choose the scope.** In a git repository, switch between **Branch** (all changes since the merge-base with the default branch), **Last commit** (only `HEAD` versus its parent), and **Uncommitted** (working-tree changes versus `HEAD`). Outside git, Grasp scans the folder. Branch mode on the default branch falls back to uncommitted changes.
 3. **Read the walkthrough.** The left panel orders the steps; the center shows the current step's call graph; the right inspector explains the selected node.
 4. **Record your review.** Mark **Understood** or **Flag for author**. Grasp remembers state per project.
 
