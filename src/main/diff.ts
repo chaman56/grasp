@@ -31,11 +31,14 @@ function emptyFile(): FileDiff {
 function readHeader(file: FileDiff, line: string): void {
   if (line.startsWith('new file mode')) file.status = 'added'
   else if (line.startsWith('deleted file mode')) file.status = 'deleted'
-  else if (line.startsWith('rename to ')) file.status = 'renamed'
+  else if (line.startsWith('rename to ')) {
+    file.status = 'renamed'
+    file.path = unquote(line.slice(10))
+  }
   else if (line.startsWith('rename from ')) file.oldPath = unquote(line.slice(12))
   else if (line.startsWith('Binary files')) file.status = 'binary'
-  // Git appends a tab to ---/+++ paths that contain spaces.
-  else if (line.startsWith('+++ ') && line !== '+++ /dev/null') file.path = unquote(line.slice(4).replace(/\t$/, '')).replace(/^b\//, '')
+  // Git appends a tab to ---/+++ paths that contain spaces. Only a deleted file has no +++ path.
+  else if (/^(---|\+\+\+) /.test(line) && !line.endsWith(' /dev/null')) file.path = unquote(line.slice(4).replace(/\t$/, '')).replace(/^[ab]\//, '')
 }
 
 /** Parses `git diff --no-color` output. */

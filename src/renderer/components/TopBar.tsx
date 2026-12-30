@@ -3,6 +3,8 @@ import { ChevronIcon, FolderIcon, GearIcon, LensLogo, RefreshIcon } from '../ico
 
 export type View = 'map' | 'code'
 
+const RELOAD_LABEL = `Re-analyze (${navigator.userAgent.includes('Mac') ? '⌘R' : 'Ctrl+R'})`
+
 interface Props {
   name: string
   analysis: Analysis | null
@@ -56,7 +58,7 @@ export function TopBar(props: Props) {
         <span>{understood} of {total} nodes understood</span>
         <div className="bar"><div style={{ width: `${total ? (understood / total) * 100 : 0}%` }} /></div>
       </div>
-      <button className={`icon-btn${props.loading ? ' spinning' : ''}`} onClick={props.onReload} aria-label="Re-analyze (⌘R)" title="Re-analyze (⌘R)"><RefreshIcon /></button>
+      <button className={`icon-btn${props.loading ? ' spinning' : ''}`} onClick={props.onReload} aria-label={RELOAD_LABEL} title={RELOAD_LABEL}><RefreshIcon /></button>
       <button className="icon-btn" onClick={props.onSettings} aria-label="AI settings" title="AI settings"><GearIcon /></button>
       <button className="icon-btn" onClick={props.onClose} aria-label="Open another project" title="Open another project"><FolderIcon /></button>
     </header>

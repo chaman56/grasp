@@ -2,6 +2,12 @@ import type { Analysis, ChatMessage, DiffLine, FnNode } from '../shared/types'
 import { displayName } from './review'
 
 const MAX_LINES = 400
+// The main process rejects messages over 200,000 characters.
+const MAX_PROMPT = 190_000
+
+function clip(text: string): string {
+  return text.length > MAX_PROMPT ? `${text.slice(0, MAX_PROMPT)}\n(truncated)` : text
+}
 
 const SYSTEM = `You help a developer understand code before they approve it. Be concise and concrete.
 Only state what the code shows; say "unclear" rather than guess. Use this markdown structure:
@@ -20,7 +26,7 @@ export function explainPrompt(node: FnNode, lines: DiffLine[], callers: FnNode[]
   const names = (list: FnNode[]) => (list.length ? list.map(displayName).join(', ') : 'none in this change')
   const user = [
     `File: ${node.path} (lines ${node.startLine}–${node.endLine})`,
-    `${node.kind === 'file' ? 'File-level code' : `Function: ${node.name}`}`,
+    `${node.kind === 'function' ? `Function: ${node.name}` : 'File-level code'}`,
     `Called by: ${names(callers)}`,
     `Calls: ${names(callees)}`,
     `Signals: ${node.callers} call sites, cyclomatic complexity ${node.after?.complexity ?? node.before?.complexity ?? 1}, touches ${node.sinks.join(', ') || 'nothing sensitive'}, ${node.tests === null ? 'tests n/a' : `${node.tests} test call sites`}`,
@@ -31,7 +37,7 @@ export function explainPrompt(node: FnNode, lines: DiffLine[], callers: FnNode[]
     '```',
     lines.length > MAX_LINES ? `(truncated: showing ${MAX_LINES} of ${lines.length} lines)` : '',
   ].join('\n')
-  return [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }]
+  return [{ role: 'system', content: SYSTEM }, { role: 'user', content: clip(user) }]
 }
 
 const MAX_STORY_NODES = 400
@@ -53,8 +59,9 @@ function describe(node: FnNode, i: number): string {
 }
 
 export function storyPrompt(analysis: Analysis): ChatMessage[] {
-  const index = new Map(analysis.nodes.map((n, i) => [n.id, i]))
-  const nodes = analysis.nodes.slice(0, MAX_STORY_NODES).map(describe)
+  const listed = analysis.nodes.slice(0, MAX_STORY_NODES)
+  const index = new Map(listed.map((n, i) => [n.id, i]))
+  const nodes = listed.map(describe)
   const edges = analysis.edges
     .filter((e) => index.has(e.from) && index.has(e.to))
     .map((e) => `n${index.get(e.from)}->n${index.get(e.to)}${e.change === 'same' ? '' : ` (${e.change})`}`)
@@ -64,5 +71,5 @@ export function storyPrompt(analysis: Analysis): ChatMessage[] {
     analysis.nodes.length > MAX_STORY_NODES ? `(${analysis.nodes.length - MAX_STORY_NODES} more nodes omitted)` : '',
     'Calls between nodes:', edges.join(', ') || 'none',
   ].join('\n')
-  return [{ role: 'system', content: STORY_SYSTEM }, { role: 'user', content: user }]
+  return [{ role: 'system', content: STORY_SYSTEM }, { role: 'user', content: clip(user) }]
 }

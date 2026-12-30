@@ -21,7 +21,8 @@ export function AiPanel({ root, node, lines, callers, callees, saved, provider, 
   const [streaming, setStreaming] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => lens.onExplainDelta((id, text) => id === node.id && setStreaming((s) => (s ?? '') + text)), [node.id])
+  // `streaming` stays null unless this panel started the run: after navigating away and back, nothing here would end it.
+  useEffect(() => lens.onExplainDelta((id, text) => id === node.id && setStreaming((s) => (s === null ? s : s + text))), [node.id])
 
   const run = async (): Promise<void> => {
     if (!lines) return
