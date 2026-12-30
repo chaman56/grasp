@@ -7,6 +7,7 @@ const ROW_GAP = 22
 const MAX_ROWS = 8
 const WRAP_GAP = 28
 const MAX_CONTEXT = 24
+const MAX_RANK_PASSES = 100
 
 /** step = part of the current step; elsewhere = changed, but read in another step; context = unchanged code. */
 export type Role = 'step' | 'elsewhere' | 'context'
@@ -56,7 +57,7 @@ function neighbourhood(step: Step, steps: Step[], analysis: Analysis): { items: 
 // Longest path from an entry point decides the column; bounded so cycles terminate.
 function columns(ids: string[], edges: Edge[]): Map<string, number> {
   const rank = new Map(ids.map((id) => [id, 0]))
-  for (let pass = 0; pass < ids.length; pass++) {
+  for (let pass = 0; pass < Math.min(ids.length, MAX_RANK_PASSES); pass++) {
     let moved = false
     for (const { from, to } of edges) {
       const next = (rank.get(from) ?? 0) + 1
@@ -90,17 +91,26 @@ export function stepFlow(step: Step, steps: Step[], analysis: Analysis): Flow {
   const byColumn = new Map<number, typeof items>()
   for (const item of items) {
     const col = rank.get(item.node.id) ?? 0
-    byColumn.set(col, [...(byColumn.get(col) ?? []), item])
+    const list = byColumn.get(col)
+    if (list) list.push(item)
+    else byColumn.set(col, [item])
+  }
+  const callersOf = new Map<string, string[]>()
+  for (const { from, to } of edges) {
+    const list = callersOf.get(to)
+    if (list) list.push(from)
+    else callersOf.set(to, [from])
   }
   const yOf = new Map<string, number>()
   const placed: FlowItem[] = []
   let x = 0
   for (const col of [...byColumn.keys()].sort((a, b) => a - b)) {
     const list = byColumn.get(col) ?? []
-    const anchor = (item: (typeof items)[number]) => {
-      const parents = edges.filter((e) => e.to === item.node.id && yOf.has(e.from)).map((e) => yOf.get(e.from) as number)
-      return parents.length ? parents.reduce((a, b) => a + b, 0) / parents.length : Number.MAX_SAFE_INTEGER
-    }
+    const anchors = new Map(list.map((item) => {
+      const parents = (callersOf.get(item.node.id) ?? []).flatMap((id) => yOf.get(id) ?? [])
+      return [item, parents.length ? parents.reduce((a, b) => a + b, 0) / parents.length : Number.MAX_SAFE_INTEGER] as const
+    }))
+    const anchor = (item: (typeof items)[number]) => anchors.get(item) as number
     list.sort((a, b) => anchor(a) - anchor(b) || (a.role === 'step' ? -1 : 1) - (b.role === 'step' ? -1 : 1) || b.node.risk - a.node.risk)
     // Tall columns wrap into side-by-side sub-columns.
     const wraps = Math.ceil(list.length / MAX_ROWS)

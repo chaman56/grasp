@@ -34,16 +34,22 @@ async function request(endpoint: Endpoint, path: string, init: RequestInit, sign
 
 export async function listModels(endpoint: Endpoint): Promise<string[]> {
   const response = await request(endpoint, '/models', { method: 'GET' }, AbortSignal.timeout(CONNECT_TIMEOUT_MS))
-  const body = (await response.json()) as { data?: { id?: unknown }[] }
-  return (body.data ?? []).map((m) => m.id).filter((id): id is string => typeof id === 'string').sort()
+  const body = (await response.json().catch(() => null)) as { data?: { id?: unknown }[] } | null
+  if (!Array.isArray(body?.data)) throw new Error(`${endpoint.baseUrl} did not return a model list. Check that the URL is an OpenAI-compatible base URL.`)
+  return body.data.map((m) => m.id).filter((id): id is string => typeof id === 'string').sort()
 }
 
 function deltaOf(line: string): string {
-  let event: { choices?: { delta?: { content?: unknown } }[] }
+  let event: { choices?: { delta?: { content?: unknown } }[]; error?: { message?: unknown } | string }
   try {
     event = JSON.parse(line) as typeof event
   } catch {
     throw new Error('The gateway sent a malformed streaming response.')
+  }
+  // Gateways report failures after the stream has started as an error event, not an HTTP status.
+  if (event.error) {
+    const message = typeof event.error === 'string' ? event.error : event.error.message
+    throw new Error(`The model failed: ${typeof message === 'string' ? message : 'unknown error'}`)
   }
   const content = event.choices?.[0]?.delta?.content
   return typeof content === 'string' ? content : ''
@@ -70,22 +76,29 @@ export async function streamChat(
     let buffered = ''
     let text = ''
     const reader = response.body.getReader()
-    for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+    for (let done = false; !done; ) {
+      const chunk = await reader.read()
+      done = chunk.done
       clearTimeout(timer)
       timer = setTimeout(() => idle.abort(), IDLE_TIMEOUT_MS)
-      buffered += decoder.decode(chunk.value, { stream: true })
+      buffered += decoder.decode(chunk.value, { stream: !done })
       const lines = buffered.split('\n')
-      buffered = lines.pop() ?? ''
+      // The last line is incomplete until the stream ends.
+      buffered = done ? '' : (lines.pop() ?? '')
       for (const raw of lines) {
         const line = raw.trim()
         if (!line.startsWith('data:')) continue
         const data = line.slice(5).trim()
-        if (data === '[DONE]') return text
+        if (data === '[DONE]') {
+          done = true
+          break
+        }
         const delta = deltaOf(data)
         text += delta
         if (delta) onDelta(delta)
       }
     }
+    if (!text.trim()) throw new Error('The model returned an empty response.')
     return text
   } catch (error) {
     if (idle.signal.aborted && !signal.aborted) throw new Error(`No response from the model for ${IDLE_TIMEOUT_MS / 1000}s.`)

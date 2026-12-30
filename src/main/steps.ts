@@ -3,6 +3,9 @@ import type { Edge, FnNode, Step } from '../shared/types'
 
 const MAX_STEP_NODES = 12
 const MAX_CODE_STEPS = 7
+// Bounds for catch-all steps, which can hold every function of a large folder.
+const MAX_RANK_PASSES = 100
+const MAX_REACH_NODES = 500
 
 function groupBy(nodes: FnNode[], key: (n: FnNode) => string): FnNode[][] {
   const groups = new Map<string, FnNode[]>()
@@ -42,12 +45,10 @@ function splitLarge(group: FnNode[]): FnNode[][] {
 }
 
 // How many nodes of the group are reachable from `start`: entry points that lead into more of the step read first.
-function reach(start: string, inner: Edge[]): number {
+function reach(start: string, calleesOf: Map<string, string[]>): number {
   const seen = new Set([start])
-  for (let frontier = [start]; frontier.length; ) {
-    frontier = inner.filter((e) => frontier.includes(e.from) && !seen.has(e.to)).map((e) => e.to)
-    for (const id of frontier) seen.add(id)
-  }
+  // A Set visits items added while it is being iterated.
+  for (const id of seen) for (const callee of calleesOf.get(id) ?? []) seen.add(callee)
   return seen.size
 }
 
@@ -55,7 +56,7 @@ function reach(start: string, inner: Edge[]): number {
 function readingOrder(group: FnNode[], edges: Edge[]): FnNode[] {
   const rank = new Map(group.map((n) => [n.id, 0]))
   const inner = edges.filter((e) => rank.has(e.from) && rank.has(e.to) && e.change !== 'removed')
-  for (let pass = 0; pass < group.length; pass++) {
+  for (let pass = 0; pass < Math.min(group.length, MAX_RANK_PASSES); pass++) {
     let moved = false
     for (const { from, to } of inner) {
       const next = (rank.get(from) ?? 0) + 1
@@ -66,7 +67,9 @@ function readingOrder(group: FnNode[], edges: Edge[]): FnNode[] {
     }
     if (!moved) break
   }
-  const reachOf = new Map(group.map((n) => [n.id, reach(n.id, inner)]))
+  const calleesOf = new Map<string, string[]>()
+  for (const { from, to } of inner) calleesOf.set(from, [...(calleesOf.get(from) ?? []), to])
+  const reachOf = new Map(group.length > MAX_REACH_NODES ? [] : group.map((n) => [n.id, reach(n.id, calleesOf)]))
   return [...group].sort(
     (a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0) || (reachOf.get(b.id) ?? 0) - (reachOf.get(a.id) ?? 0) || b.risk - a.risk,
   )

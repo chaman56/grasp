@@ -1,0 +1,31 @@
+appId: app.grasp.desktop
+productName: Grasp
+publish: null
+npmRebuild: false
+directories:
+  output: dist
+files:
+  - out/**
+  - package.json
+  # Ship only the grammars src/main/parse.ts loads; the two packages contain about 50 MB of others.
+  - '!node_modules/tree-sitter-wasms/out/*'
+  - node_modules/tree-sitter-wasms/out/tree-sitter-{swift,kotlin}.wasm
+  - '!node_modules/@vscode/tree-sitter-wasm/wasm/tree-sitter-{bash,css,ini,powershell,regex}.wasm'
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+artifactName: ${name}-${version}-${os}-${arch}.${ext}
+icon: assets/icon.png
+linux:
+  target: [AppImage, deb]
+  executableName: grasp
+  syncDesktopName: true
+  category: Development
+  maintainer: Grasp maintainers <maintainers@example.invalid>
+mac:
+  target: dmg
+  category: public.app-category.developer-tools
+win:
+  target: nsis

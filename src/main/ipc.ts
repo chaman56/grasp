@@ -1,12 +1,11 @@
-import { readFile, stat } from 'node:fs/promises'
-import { isAbsolute, normalize, resolve, sep } from 'node:path'
+import { stat } from 'node:fs/promises'
+import { isAbsolute, normalize, sep } from 'node:path'
 import { BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
-import type { DiffLine, Result } from '../shared/types'
+import type { Result } from '../shared/types'
 import { listModels, streamChat } from './ai'
 import { analyze, Cancelled } from './analyze'
-import { parseDiff } from './diff'
-import { diffAgainst } from './git'
+import { fileLines } from './lines'
 import { parseStory } from './story'
 import * as store from './store'
 
@@ -14,7 +13,7 @@ const root = z.string().min(1).refine(isAbsolute)
 const relativePath = z.string().min(1).refine((p) => !isAbsolute(p) && !normalize(p).split(sep).includes('..'))
 const commit = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/)
 const httpUrl = z.url({ protocol: /^https?$/ })
-const mode = z.enum(['branch', 'uncommitted', 'all'])
+const mode = z.enum(['branch', 'lastCommit', 'uncommitted', 'all'])
 const mark = z.object({ hash: z.string(), status: z.enum(['understood', 'flagged']), at: z.number() })
 const provider = z.object({
   id: z.string().nullable(),
@@ -49,17 +48,6 @@ async function knownRoot(path: string): Promise<string> {
   return path
 }
 
-async function fileLines(projectRoot: string, path: string, base: string | null): Promise<DiffLine[]> {
-  if (base) {
-    const [diff] = parseDiff(await diffAgainst(projectRoot, base, 1_000_000, [path]))
-    if (diff && diff.lines.length > 0) return diff.lines
-  }
-  const full = resolve(projectRoot, path)
-  if (!full.startsWith(projectRoot + sep)) throw new Error('Path is outside the project.')
-  const text = await readFile(full, 'utf8')
-  return text.split('\n').map((line, i) => ({ kind: ' ' as const, no: i + 1, old: null, text: line }))
-}
-
 let analysis: AbortController | null = null
 let explanation: AbortController | null = null
 let storyRun: AbortController | null = null
@@ -83,17 +71,18 @@ export function registerIpc(): void {
 
   handle('project:analyze', [root, mode], async (event, path, requested) => {
     await knownRoot(path)
-    if (!(await stat(path)).isDirectory()) throw new Error('Folder no longer exists.')
+    if (!(await stat(path).catch(() => null))?.isDirectory()) throw new Error('Folder no longer exists.')
     analysis?.abort()
     const controller = (analysis = new AbortController())
     const result = await analyze(path, requested, (p) => event.sender.send('project:progress', p), controller.signal)
     await store.addRecent(path)
-    await store.pruneAnalyses(path, new Map(result.nodes.map((n) => [n.id, n.hash])))
+    // Last commit can show older code than the working tree; explanations of current code must survive looking at it.
+    if (!result.git?.target) await store.pruneAnalyses(path, new Map(result.nodes.map((n) => [n.id, n.hash])))
     return result
   })
 
-  handle('project:file', [root, relativePath, commit.nullable()], async (_event, path, file, base) =>
-    fileLines(await knownRoot(path), file, base),
+  handle('project:file', [root, relativePath, commit.nullable(), commit.optional()], async (_event, path, file, base, target) =>
+    fileLines(await knownRoot(path), file, base, target),
   )
   handle('project:state', [root], async (_event, path) => store.getProject(await knownRoot(path)))
   handle('project:mark', [root, z.string(), mark.nullable()], async (_event, path, id, value) => {
@@ -126,7 +115,7 @@ export function registerIpc(): void {
     return saved
   })
 
-  handle('ai:story', [root, z.string(), z.array(z.string()).max(5000), messages], async (_event, path, key, nodeIds, prompt) => {
+  handle('ai:story', [root, z.string(), z.array(z.string()).max(200_000), messages], async (_event, path, key, nodeIds, prompt) => {
     await knownRoot(path)
     const provider = await activeProvider()
     storyRun?.abort()

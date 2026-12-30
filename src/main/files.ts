@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from 'node:fs/promises'
+import { lstat, readdir, readFile } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
 
 const IGNORED_DIRS = new Set([
@@ -36,10 +36,10 @@ export function reviewable(text: string): string | null {
   return text
 }
 
-/** Reads a file for analysis; null when it is missing or not reviewable. */
+/** Reads a file for analysis; null when it is missing or not reviewable. Symlinks are not followed: they can point outside the project. */
 export async function readSource(root: string, path: string): Promise<string | null> {
   const full = join(root, path)
-  const info = await stat(full).catch(() => null)
+  const info = await lstat(full).catch(() => null)
   if (!info?.isFile() || info.size > MAX_FILE_BYTES) return null
   return reviewable(await readFile(full, 'utf8'))
 }

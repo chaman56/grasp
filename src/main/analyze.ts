@@ -2,7 +2,7 @@ import { basename } from 'node:path'
 import type { Analysis, FileEntry, FnNode, Mode, Progress } from '../shared/types'
 import { countChanges, parseDiff, type FileDiff } from './diff'
 import { isTestPath, readSource, reviewable, walkFiles } from './files'
-import { diffAgainst, gitInfo, isGitRepo, listFiles, showAtBase, untrackedFiles } from './git'
+import { diffAgainst, diffBetween, diffCommit, filesDifferingFrom, gitInfo, isGitRepo, listFiles, listFilesAt, showAtBase, untrackedFiles } from './git'
 import { innermost, linkCalls, withContext } from './links'
 import { hashText, isParseable, parseSource, type ParsedFile, type ParsedSymbol } from './parse'
 import { detectSinks, riskScore, tierOf } from './risk'
@@ -36,17 +36,24 @@ interface Changes {
   /** Files that count as entirely new: untracked files, or every file outside git. */
   whole: string[]
   all: string[]
+  /** For a fixed commit view: files that can't be read from the working tree because they differ there. */
+  stale: Set<string>
 }
 
 async function collectChanges(root: string, mode: Mode): Promise<Changes> {
   if (mode === 'all') {
     const files = await walkFiles(root)
-    return { git: null, diffs: [], whole: files, all: files }
+    return { git: null, diffs: [], whole: files, all: files, stale: new Set() }
   }
   const git = await gitInfo(root, mode)
+  if (git.target) {
+    const diff = git.base ? diffBetween(root, git.base, git.target, 0) : diffCommit(root, git.target, 0)
+    const [all, differing, text] = await Promise.all([listFilesAt(root, git.target), filesDifferingFrom(root, git.target), diff])
+    return { git, diffs: parseDiff(text), whole: [], all, stale: new Set(differing) }
+  }
   const [all, untracked] = await Promise.all([listFiles(root), untrackedFiles(root)])
-  if (!git.base) return { git, diffs: [], whole: all, all }
-  return { git, diffs: parseDiff(await diffAgainst(root, git.base, 0)), whole: untracked, all }
+  if (!git.base) return { git, diffs: [], whole: all, all, stale: new Set() }
+  return { git, diffs: parseDiff(await diffAgainst(root, git.base, 0)), whole: untracked, all, stale: new Set() }
 }
 
 /** `path#name`, with `~n` for repeated names (overloads), so head and base symbols pair up by id. */
@@ -113,6 +120,12 @@ function attributeChanges(unit: Unit, mode: Mode): void {
   if (wantsFileNode && (outside.added > 0 || outside.removed > 0 || deletedWithoutSymbols)) unit.fileNode = fileNode(unit, outside)
 }
 
+// Stands in for the content of files that are gone or too large to read, so a mark still expires when the change does.
+function unreadable({ diff }: Unit, removed: number): string {
+  if (diff?.status === 'deleted') return `deleted:${removed}`
+  return (diff?.lines ?? []).map((l) => `${l.kind}${l.no ?? l.old}:${l.text}`).join('\n')
+}
+
 function fileNode(unit: Unit, change: { added: number; removed: number }): FnNode {
   const kind = isParseable(unit.path) ? 'module' : 'file'
   const node = newNode(`${unit.path}#`, unit.path, basename(unit.path), kind)
@@ -120,7 +133,7 @@ function fileNode(unit: Unit, change: { added: number; removed: number }): FnNod
   const topLevel = lines.filter((_, i) => !innermost(unit.parsed.symbols, i + 1)).join('\n')
   return Object.assign(node, {
     endLine: Math.max(1, lines.length),
-    hash: hashText(unit.source === null ? `deleted:${change.removed}` : topLevel),
+    hash: hashText(unit.source === null ? unreadable(unit, change.removed) : topLevel),
     sinks: detectSinks(topLevel),
     change: unit.diff?.status === 'deleted' ? 'removed' : unit.diff?.status === 'added' ? 'added' : 'modified',
     added: change.added,
@@ -134,14 +147,20 @@ function score(node: FnNode): void {
   node.tier = tierOf(node.risk)
 }
 
-async function parseBase(root: string, base: string, path: string): Promise<ParsedFile | null> {
-  const text = await showAtBase(root, base, path)
-  const usable = text === null ? null : reviewable(text)
-  return usable === null ? null : parseSource(path, usable)
+async function sourceAt(root: string, commit: string, path: string): Promise<string | null> {
+  const text = await showAtBase(root, commit, path)
+  return text === null ? null : reviewable(text)
 }
 
-async function loadUnit(root: string, path: string, change: FileDiff | 'whole' | undefined, base: string | null): Promise<Unit> {
-  const source = change !== 'whole' && change?.status === 'deleted' ? null : await readSource(root, path)
+async function parseBase(root: string, base: string, path: string): Promise<ParsedFile | null> {
+  const source = await sourceAt(root, base, path)
+  return source === null ? null : parseSource(path, source)
+}
+
+async function loadUnit(root: string, path: string, change: FileDiff | 'whole' | undefined, base: string | null, readAt: string | undefined): Promise<Unit> {
+  const source = change !== 'whole' && change?.status === 'deleted'
+    ? null
+    : readAt ? await sourceAt(root, readAt, path) : await readSource(root, path)
   const parsed = source !== null && isParseable(path) ? await parseSource(path, source) : NO_SYMBOLS
   const diff = change === 'whole' ? wholeFileAdded(path, source) : (change ?? null)
   const hasBase = base !== null && diff !== null && diff.status !== 'added' && isParseable(diff.oldPath ?? path)
@@ -151,14 +170,14 @@ async function loadUnit(root: string, path: string, change: FileDiff | 'whole' |
 
 export async function analyze(root: string, requested: Mode, onProgress: (p: Progress) => void, signal: AbortSignal): Promise<Analysis> {
   const mode = (await isGitRepo(root)) ? (requested === 'all' ? 'branch' : requested) : 'all'
-  const { git, diffs, whole, all } = await collectChanges(root, mode)
+  const { git, diffs, whole, all, stale } = await collectChanges(root, mode)
   const changed = new Map<string, FileDiff | 'whole'>([...diffs.map((d) => [d.path, d] as const), ...whole.map((p) => [p, 'whole'] as const)])
   const rest = all.filter((path) => !changed.has(path) && isParseable(path))
   const queue = [...changed.keys(), ...rest].slice(0, Math.max(MAX_FILES, changed.size))
   const units: Unit[] = []
   for (const [index, path] of queue.entries()) {
     if (signal.aborted) throw new Cancelled()
-    const unit = await loadUnit(root, path, changed.get(path), git?.base ?? null)
+    const unit = await loadUnit(root, path, changed.get(path), git?.base ?? null, stale.has(path) ? git?.target : undefined)
     if (unit.diff) attributeChanges(unit, mode)
     units.push(unit)
     if (index % 25 === 0) onProgress({ done: index, total: queue.length })

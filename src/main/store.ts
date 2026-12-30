@@ -20,7 +20,7 @@ const MAX_CACHED_PROJECTS = 8
 // The main process is the single owner of persisted state: everything is read once into memory,
 // mutated synchronously, and written through a per-file queue so writes never interleave.
 const writes = new Map<string, Promise<void>>()
-let settings: StoredSettings | null = null
+let settings: Promise<StoredSettings> | null = null
 const projects = new Map<string, ProjectState>()
 
 function dataPath(...parts: string[]): string {
@@ -48,8 +48,12 @@ function persist(path: string, data: unknown): Promise<void> {
   return next
 }
 
-async function loadSettings(): Promise<StoredSettings> {
-  settings ??= await readJson<StoredSettings>(dataPath('settings.json'), { providers: [], activeProviderId: null, recent: [] })
+// Caches the promise, not the value, so concurrent first reads share one object and no update is lost.
+function loadSettings(): Promise<StoredSettings> {
+  settings ??= readJson<StoredSettings>(dataPath('settings.json'), { providers: [], activeProviderId: null, recent: [] }).catch((error: unknown) => {
+    settings = null
+    throw error
+  })
   return settings
 }
 

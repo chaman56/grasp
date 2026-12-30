@@ -9,7 +9,7 @@ interface Props {
 
 export function FileView({ file, node, lines }: Props) {
   if (!file || !node) return <div className="canvas-empty">Select a node to see its file.</div>
-  const focus = node.kind === 'function' ? { start: node.startLine, end: node.endLine } : undefined
+  const focus = node.kind === 'function' ? { start: node.startLine, end: node.endLine, old: node.change === 'removed' } : undefined
   return (
     <div className="file-view">
       <div className="file-view-head">

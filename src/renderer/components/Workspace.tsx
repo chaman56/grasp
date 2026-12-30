@@ -80,8 +80,8 @@ export function Workspace({ root, provider, onClose, onSettings, onError }: Prop
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target) || e.altKey || e.ctrlKey) return
-      if (e.metaKey) {
+      if (isTyping(e.target) || e.altKey || document.querySelector('[role="dialog"]')) return
+      if (e.metaKey || e.ctrlKey) {
         if (e.key === 'r') {
           e.preventDefault()
           project.reload()

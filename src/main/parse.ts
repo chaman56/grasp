@@ -155,7 +155,17 @@ function signatureOf(node: Node): string {
   return flat.length > MAX_SIGNATURE ? `${flat.slice(0, MAX_SIGNATURE)}…` : flat
 }
 
-function visit(node: Node, frame: Frame, out: ParsedFile): void {
+// Walks with an explicit stack: generated code can nest deeper than the call stack allows.
+function visitTree(root: Node, out: ParsedFile): void {
+  const pending: { node: Node; frame: Frame }[] = [{ node: root, frame: { symbol: null, prefix: '' } }]
+  for (let item = pending.pop(); item; item = pending.pop()) {
+    const frame = visit(item.node, item.frame, out)
+    for (const child of item.node.namedChildren.toReversed()) if (child) pending.push({ node: child, frame })
+  }
+}
+
+/** Records what `node` is and returns the frame its children are visited in. */
+function visit(node: Node, frame: Frame, out: ParsedFile): Frame {
   let next = frame
   const shape = frame.symbol?.shape
   if (CALL_TYPES.has(node.type)) {
@@ -185,7 +195,7 @@ function visit(node: Node, frame: Frame, out: ParsedFile): void {
     const container = containerName(node)
     if (container) next = { symbol: frame.symbol, prefix: `${frame.prefix}${container}.` }
   }
-  for (const child of node.namedChildren) if (child) visit(child, next, out)
+  return next
 }
 
 export async function parseSource(path: string, source: string): Promise<ParsedFile> {
@@ -195,7 +205,7 @@ export async function parseSource(path: string, source: string): Promise<ParsedF
   const tree = (await parserFor(grammar)).parse(source)
   if (!tree) return out
   try {
-    visit(tree.rootNode, { symbol: null, prefix: '' }, out)
+    visitTree(tree.rootNode, out)
   } finally {
     tree.delete()
   }

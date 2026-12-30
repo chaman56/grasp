@@ -1,8 +1,8 @@
 <div align="center">
   <img src="assets/logo.svg" width="88" height="88" alt="Grasp" />
   <h1>Grasp</h1>
-  <p><strong>Understand code changes before you merge them.</strong></p>
-  <p>Grasp is a local-first desktop app that turns a diff into a reviewable map of functions, calls, and risk — so you can read a change in the order that matters.</p>
+  <p><strong>Understand code faster. Ship code with confidence.</strong></p>
+  <p>As AI makes code generation faster than ever, Grasp helps you focus on what matters: understand changes quickly and ship secure, clean code without the slop.</p>
   <p>
     <img alt="Local-first" src="https://img.shields.io/badge/local--first-no%20telemetry-3DD68C?style=flat-square" />
     <img alt="Electron" src="https://img.shields.io/badge/Electron-47848F?style=flat-square&logo=electron&logoColor=white" />
@@ -10,6 +10,10 @@
     <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" />
   </p>
 </div>
+
+<p align="center">
+  <img src="assets/demo.gif" width="100%" alt="Grasp demo: walking a refund change through the call graph, reading the explanation, flagging a function, marking others understood, and opening the diff" />
+</p>
 
 [Features](#features) · [How it works](#how-it-works) · [Quick start](#quick-start) · [Using Grasp](#using-grasp) · [AI](#ai-optional) · [Architecture](#architecture) · [Troubleshooting](#troubleshooting) · [Development](#development)
 
@@ -30,10 +34,22 @@ Grasp closes that gap. It parses the change into functions, compares their struc
 | **Optional AI** | Streamed plain-English explanations for the selected code, and a written walkthrough with a summary and per-step rationale. |
 | **Local-first** | Diffing, parsing, scoring, and review state stay on your machine. AI requests go only to the provider you configure. |
 
+## Screenshots
+
+**Map:** the current step's call graph, with the structural before/after and risk score for the selected function.
+
+![Grasp map view with the call graph, walkthrough, and inspector](assets/screenshot-map.png)
+
+**Diff:** the full file diff beside an optional AI explanation, here from a local Ollama model.
+
+![Grasp diff view with an AI explanation in the inspector](assets/screenshot-diff.png)
+
+<sub>The demo and screenshots show a small sample repository.</sub>
+
 ## How it works
 
 ```mermaid
-flowchart TB
+flowchart LR
   subgraph local [Your machine]
     A[Git diff or folder scan] --> B[tree-sitter parse]
     B --> C[Functions and call sites]
@@ -93,13 +109,25 @@ pnpm start
 | `pnpm build` | Type-check and bundle main, preload, and renderer into `out/`. |
 | `pnpm start` | Preview the production bundle. |
 | `pnpm typecheck` | Run `tsc --noEmit`. |
+| `pnpm test` | Run the automated tests. |
+| `pnpm dist` | Build, then package an installer for the current platform into `dist/`. |
 
-The repository pins pnpm 10.32.1 through `packageManager`. Installer packaging is not configured yet; `pnpm build` produces the bundled app in `out/`.
+The repository pins pnpm 10.32.1 through `packageManager`.
+
+### Installers
+
+`pnpm dist` uses [electron-builder](https://www.electron.build) (`electron-builder.yml`). There are no published downloads; build from source.
+
+| Platform | Output | Status |
+| --- | --- | --- |
+| Linux x64 | `.deb`, AppImage | Both have been built and run. Prefer the `.deb`: where the system blocks unprivileged user namespaces, the AppImage starts without the Chromium sandbox. |
+| macOS | `.dmg` | Configured but untested, and not signed or notarized. |
+| Windows | NSIS installer | Configured but untested, and not signed. |
 
 ## Using Grasp
 
 1. **Open a project.** Recent projects are listed on the welcome screen.
-2. **Choose the scope.** In a git repository, switch between **Branch** (merge-base with the default branch) and **Uncommitted** (HEAD). Outside git, Grasp scans the folder. Branch mode on the default branch falls back to uncommitted changes.
+2. **Choose the scope.** In a git repository, switch between **Branch** (all changes since the merge-base with the default branch), **Last commit** (only `HEAD` versus its parent), and **Uncommitted** (working-tree changes versus `HEAD`). Outside git, Grasp scans the folder. Branch mode on the default branch, or on a branch with no commits of its own, falls back to uncommitted changes.
 3. **Read the walkthrough.** The left panel orders the steps; the center shows the current step's call graph; the right inspector explains the selected node.
 4. **Record your review.** Mark **Understood** or **Flag for author**. Grasp remembers state per project.
 
@@ -118,7 +146,7 @@ On the map, green edges are new calls, red dashed edges are removed calls, and g
 | `U` | Toggle understood |
 | `F` | Toggle flagged |
 | `Esc` | Clear selection |
-| `⌘ R` | Re-analyze (macOS) |
+| `⌘ R` / `Ctrl+R` | Re-analyze |
 
 ## AI (optional)
 
@@ -148,7 +176,8 @@ API keys are encrypted with the OS keychain. When Grasp fetches a model list, a 
 - No telemetry. Grasp does not collect analytics or usage data.
 - Code leaves your machine only when you explicitly run an AI action, and only to the provider you configured.
 - The renderer is sandboxed: `sandbox` and `contextIsolation` on, `nodeIntegration` off. It never touches the filesystem or network directly.
-- Every IPC payload is validated with Zod. Folder roots must be opened through the native picker, and file reads are checked to stay inside the project.
+- Every IPC payload is validated with Zod. Folder roots must be opened through the native picker, and file reads are checked to stay inside the project, including through symlinks.
+- Git runs with external diff, text conversion, and file-monitor programs from repository config turned off.
 - API keys use Electron `safeStorage`; settings and review state are JSON in Electron's user data directory.
 - Navigation is blocked; external links open in the system browser.
 
@@ -182,20 +211,21 @@ API keys are encrypted with the OS keychain. When Grasp fetches a model list, a 
 
 - **Ollama is unreachable.** Make sure Ollama is running and the model is pulled: `ollama serve` and `ollama pull <model>`. Use the base URL `http://localhost:11434/v1`.
 - **API keys cannot be saved.** Electron's secure storage needs an OS keyring. On Linux, install a Secret Service provider such as GNOME Keyring or KWallet, or use a local provider that needs no key.
-- **No changes are shown.** In branch mode on the default branch, Grasp reviews uncommitted changes only. Commit something or switch to **Uncommitted**.
+- **No changes are shown.** In branch mode on the default branch, Grasp reviews uncommitted changes only. If everything is committed, switch to **Last commit** or check out a feature branch.
 
 ## Development
 
 ```bash
 pnpm dev        # Electron + renderer hot reload
 pnpm typecheck  # Strict TypeScript, no emit
+pnpm test       # Vitest: diffs, git modes, linking, risk, steps, stories, AI client
 pnpm build      # Typecheck + production bundle
 pnpm start      # Preview the production bundle
 ```
 
 - Keep IPC changes in sync with `src/shared/types.ts`.
-- Before submitting a change, run `pnpm typecheck && pnpm build`.
-- The repository has no automated test suite yet; verify the affected flow manually.
+- Before submitting a change, run `pnpm test && pnpm build`. CI runs both, and packages the Linux app, on every push to `main` and every pull request.
+- Tests live in `test/` and cover the core logic against real temporary git repositories. The UI has no automated tests; verify UI changes manually.
 
 ### Contributing
 
@@ -203,7 +233,7 @@ Keep changes focused, explain the user-visible behavior, and run the checks abov
 
 ## License
 
-Grasp is a private project. No license is granted for redistribution or reuse.
+The source is public to read, but no license is granted for redistribution or reuse.
 
 ## Acknowledgements
 

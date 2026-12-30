@@ -10,6 +10,8 @@ import { CARD_H, CARD_W, stepFlow } from './stepFlow'
 import { Card, type CardData } from './nodes'
 
 const nodeTypes = { card: Card }
+// Mounting every card of a whole-folder step takes seconds; past this many, only what is on screen is mounted.
+const MAX_MOUNTED = 300
 const EDGE_COLOR = { added: '#3DD68C', removed: '#FF5C5C', same: '#4A5260' }
 
 interface Props {
@@ -115,6 +117,7 @@ function Canvas(props: Props) {
         nodeTypes={nodeTypes}
         onNodeClick={(_, node) => node.data.role !== 'context' && props.onSelect(node.id)}
         onPaneClick={() => props.onSelect(null)}
+        onlyRenderVisibleElements={nodes.length > MAX_MOUNTED}
         nodesConnectable={false}
         nodesDraggable={false}
         fitView
